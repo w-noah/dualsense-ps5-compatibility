@@ -19,6 +19,9 @@ pub struct Config {
     pub game_vibration: bool,
     /// The fewest input reports a second a Bluetooth link must bring before haptics stream over it (0: any link).
     pub bluetooth_min_rate: u32,
+    /// The pad's own haptics buffer over Bluetooth, about that many ms before it plays (8 to 255): lower is quicker,
+    /// higher rides out longer Bluetooth stalls.
+    pub bt_haptics_buffer: u8,
     /// The PS5's Adaptive Speed Limiter.
     pub speed_limiter: bool,
     /// Phone, calls and police radio on the pad's speaker.
@@ -46,6 +49,7 @@ impl Default for Config {
             rumble_synth: false,
             game_vibration: true,
             bluetooth_min_rate: crate::link::Check::MIN_RATE,
+            bt_haptics_buffer: Config::BT_HAPTICS_BUFFER,
             speed_limiter: false,
             speaker: true,
             speaker_volume: 100,
@@ -58,6 +62,9 @@ impl Default for Config {
 }
 
 impl Config {
+    /// `bt_haptics_buffer` by default: ~70 ms, and 0-1 dropouts in 10 s where 32 had 4-7 on a stalling link
+    /// (vingt-2/dualsense-companion's measurements).
+    pub const BT_HAPTICS_BUFFER: u8 = 64;
     pub fn parse(text: &str) -> Config {
         let mut c = Config::default();
         for line in text.lines() {
@@ -115,6 +122,12 @@ impl Config {
                         c.bluetooth_min_rate = v.min(1000);
                     }
                 }
+                "bt_haptics_buffer" => {
+                    // Under 8 the pad plays nothing.
+                    if let Ok(v) = value.parse::<u32>() {
+                        c.bt_haptics_buffer = v.clamp(8, 255) as u8;
+                    }
+                }
                 "idle_timeout" => {
                     if let Ok(v) = value.parse::<u32>() {
                         c.idle_timeout = v.min(720);
@@ -151,6 +164,12 @@ mod tests {
         assert_eq!(Config::parse("bluetooth_min_rate=0\n").bluetooth_min_rate, 0);
         assert_eq!(Config::parse("bluetooth_min_rate=5000\n").bluetooth_min_rate, 1000);
         assert_eq!(Config::parse("bluetooth_min_rate=fast\n").bluetooth_min_rate, 100);
+        assert_eq!(c.bt_haptics_buffer, 64);
+        assert_eq!(Config::parse("bt_haptics_buffer=32\n").bt_haptics_buffer, 32);
+        assert_eq!(Config::parse("bt_haptics_buffer=4\n").bt_haptics_buffer, 8);
+        assert_eq!(Config::parse("bt_haptics_buffer=0\n").bt_haptics_buffer, 8);
+        assert_eq!(Config::parse("bt_haptics_buffer=1000\n").bt_haptics_buffer, 255);
+        assert_eq!(Config::parse("bt_haptics_buffer=low\n").bt_haptics_buffer, 64);
         assert_eq!((c.idle_timeout, Config::parse("idle_timeout=10\n").idle_timeout), (0, 10));
         assert!(!c.report_disconnect && Config::parse("report_disconnect=1\n").report_disconnect);
         assert!(c.ps5_lightbar && !Config::parse("ps5_lightbar=0\n").ps5_lightbar);

@@ -17,12 +17,14 @@ pub fn crc32(parts: &[&[u8]]) -> u32 {
 pub const HAPTICS_SAMPLES: usize = 64;
 
 /// The Bluetooth haptics report (0x32, 142 bytes): a control packet with a running `counter`, then the samples.
-/// The layout is Sdore's research in SAxense (https://apps.sdore.me/SAxense). Padded to `length`.
-pub fn haptics_report(counter: u8, samples: &[i8; HAPTICS_SAMPLES], length: usize) -> Vec<u8> {
+/// The layout is Sdore's research in SAxense (https://apps.sdore.me/SAxense). Padded to `length`. `buffer` is the
+/// pad's own haptics buffer, about that many ms before it plays (`bt_haptics_buffer`): SAxense's 0xFF is ~200 ms,
+/// measured from write to vibration by vingt-2/dualsense-companion.
+pub fn haptics_report(counter: u8, samples: &[i8; HAPTICS_SAMPLES], length: usize, buffer: u8) -> Vec<u8> {
     let mut r = vec![0u8; 142];
     r[0] = 0x32;
     r[1] = counter << 4;
-    r[2..11].copy_from_slice(&[0x91, 7, 0xFE, 0, 0, 0, 0, 0xFF, counter]);
+    r[2..11].copy_from_slice(&[0x91, 7, 0xFE, 0, 0, 0, 0, buffer, counter]);
     r[11] = 0x92;
     r[12] = HAPTICS_SAMPLES as u8;
     for (to, &sample) in r[13..].iter_mut().zip(samples) {
@@ -120,12 +122,15 @@ mod tests {
         let mut samples = [0i8; HAPTICS_SAMPLES];
         samples[0] = 1;
         samples[63] = -1;
-        let r = haptics_report(7, &samples, 547);
+        let r = haptics_report(7, &samples, 547, 0xFF);
         assert_eq!(r.len(), 547);
         assert_eq!(&r[..13], &[0x32, 0x70, 0x91, 7, 0xFE, 0, 0, 0, 0, 0xFF, 7, 0x92, 64]);
+        let fast = haptics_report(7, &samples, 547, 64);
+        assert_eq!(fast[9], 64);
+        assert_eq!(fast[138..142], crc32(&[&[0xA2], &fast[..138]]).to_le_bytes());
         assert_eq!((r[13], r[76], r[77]), (1, 0xFF, 0));
         assert_eq!(r[138..142], crc32(&[&[0xA2], &r[..138]]).to_le_bytes());
-        assert_eq!(haptics_report(0, &samples, 78).len(), 142);
+        assert_eq!(haptics_report(0, &samples, 78, 64).len(), 142);
     }
 
     #[test]

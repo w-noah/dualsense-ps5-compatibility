@@ -13,7 +13,7 @@
 //! Ported from VODKA (itself from lobomfz/VIctory-xmem#273), GPL-3.0-or-later.
 
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use crate::band::Band;
@@ -54,6 +54,8 @@ pub static RUMBLE_SYNTH: AtomicBool = AtomicBool::new(false);
 /// The fewest input reports a second a Bluetooth link must bring before haptics stream over it (`bluetooth_min_rate`;
 /// 0: not looked at).
 pub static BT_MIN_RATE: AtomicU32 = AtomicU32::new(link::Check::MIN_RATE);
+/// The pad's own haptics buffer over Bluetooth, about that many ms (`bt_haptics_buffer`).
+pub static BT_BUFFER: AtomicU8 = AtomicU8::new(crate::config::Config::BT_HAPTICS_BUFFER);
 /// Linear gain, as f32 bits.
 static GAIN: AtomicU32 = AtomicU32::new(0);
 /// A haptics stream to a pad (USB or Bluetooth) is open, and it sounded in the last quarter second.
@@ -665,7 +667,7 @@ mod player {
         const TAIL: u32 = 3;
         /// Reports of silence after which the motors are the layer's again (~250 ms).
         const HOLD: u32 = 24;
-        crate::log!("haptics: playing over Bluetooth");
+        crate::log!("haptics: playing over Bluetooth (the pad buffers {} ms, bt_haptics_buffer)", BT_BUFFER.load(Ordering::Relaxed));
         STREAMING.store(true, Ordering::Release);
         pad::to_haptics(true);
         layers(true);
@@ -747,7 +749,7 @@ mod player {
             let report = if speaking {
                 speaker_report(counter, &samples, &opus, pad.length)
             } else {
-                haptics_report(counter, &samples, pad.length)
+                haptics_report(counter, &samples, pad.length, BT_BUFFER.load(Ordering::Relaxed))
             };
             failed = if pad.send(&report) { 0 } else { failed + 1 };
             counter = counter.wrapping_add(1);

@@ -209,6 +209,7 @@ fn place(base: usize, config: config::Config) {
     haptics::LOG_BURSTS.store(config.log_haptics, Ordering::Relaxed);
     haptics::RUMBLE_SYNTH.store(config.rumble_synth, Ordering::Relaxed);
     haptics::BT_MIN_RATE.store(config.bluetooth_min_rate, Ordering::Relaxed);
+    haptics::BT_BUFFER.store(config.bt_haptics_buffer, Ordering::Relaxed);
     if config.haptics || config.speaker {
         let mixer = haptics::install(base, config.haptics, gain_db, config.ps5_feel);
         let hooked = mixer.is_ok();
