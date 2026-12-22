@@ -1,5 +1,7 @@
 # DualSense PS5
 
+<p align="center"><img src="images/banner.jpg" width="800" alt="DualSense PS5 for GTA VI on PC: haptics, pad speaker, light bar, PS5 feel, USB and Bluetooth"></p>
+
 A mod for GTA VI on PC that makes a DualSense feel the way the game's PS5 version drives it. Made for the
 Xbox Series build **1.0.2.1** of the game. It runs on the layers that play that build (VODKA, larp, VIctory,
 darner).
