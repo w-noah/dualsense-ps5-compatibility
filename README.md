@@ -127,6 +127,9 @@ The DLL exports these `extern "C" fn() -> u8` a layer can ask, through `GetModul
 `cargo build --release` (Rust 1.88+, MSVC). The DLL is `target\release\dualsense_ps5.dll`. Rename it to
 `dualsense-ps5.dll`.
 
+## Other Links
+https://git.gtahub.st/StuartVoid/dualsense-ps5-compatibility
+
 Portwatch verification : portwatch-verify-tumgumjl5v1n
 
 ## Credits and licence
