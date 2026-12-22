@@ -12,8 +12,9 @@ darner).
 that runs the Xbox build 1.0.2.1 and loads `.dll` files from a `mods` folder before the game starts (VODKA,
 larp/LarpCity, VIctory, darner).
 
-Status: first release. All its tests pass, but it has not yet been tried in game on every layer. Look in
-`dualsense-ps5.log` if something does not work.
+Status: version 1.2.3. Played in game on VODKA and larp-more-better, over USB and Bluetooth. The other layers
+above should work the same way but have not been tried in game yet. Look in `dualsense-ps5.log` if something does
+not work, and [report it](#reporting-a-bug).
 
 ## Requirements
 
@@ -52,12 +53,17 @@ Status: first release. All its tests pass, but it has not yet been tried in game
 
 ## Install
 
-1. Put `dualsense-ps5.dll` and `dualsense-ps5.ini` in the game's `mods` folder (the one your layer loads mods from).
+1. Download `dualsense-ps5.dll` and `dualsense-ps5.ini` from the
+   [latest release](https://github.com/StuartVoid/dualsense-ps5-compatibility/releases/latest) and put them in the
+   game's `mods` folder (the one your layer loads mods from).
 2. Nothing to turn off. With `haptics=1` the mod switches off VODKA's and larp's own DualSense haptics as it loads
    (`LARP_DS_HAPTICS=0`), so they play once. On another layer that has its own, turn those off.
 3. Start the game. `mods\dualsense-ps5.log` lists each part and whether it was placed.
 
-Settings are in `dualsense-ps5.ini`. Delete the DLL to uninstall.
+Settings are in `dualsense-ps5.ini`, each explained there. Delete the DLL to uninstall.
+
+**Updating:** replace `dualsense-ps5.dll`. Your `dualsense-ps5.ini` can stay: a setting that is missing from it
+keeps its default.
 
 ## Known limits
 
@@ -127,8 +133,16 @@ The DLL exports these `extern "C" fn() -> u8` a layer can ask, through `GetModul
 `cargo build --release` (Rust 1.88+, MSVC). The DLL is `target\release\dualsense_ps5.dll`. Rename it to
 `dualsense-ps5.dll`.
 
-## Other Links
-https://git.gtahub.st/StuartVoid/dualsense-ps5-compatibility
+## Reporting a bug
+
+Open an [issue](https://github.com/StuartVoid/dualsense-ps5-compatibility/issues/new/choose). The form asks for the
+mod version, your layer, USB or Bluetooth, and `mods\dualsense-ps5.log` from the session where it went wrong. For
+haptics or rumble problems, set `log_haptics=1` in the ini first.
+
+## Links
+
+- GitHub: https://github.com/StuartVoid/dualsense-ps5-compatibility
+- Mirror: https://git.gtahub.st/StuartVoid/dualsense-ps5-compatibility
 
 Portwatch verification : portwatch-verify-tumgumjl5v1n
 
@@ -147,6 +161,9 @@ GPL-3.0-or-later (LICENSE).
   layers by way of VODKA pull request 518 (swad231).
 - Haptics layers, rumble voices, Bluetooth link check, `game_vibration`, the speaker under larp-more-better 0.7,
   `ps5_lightbar`, the idle switch-off and `report_disconnect`: felix-297 (pull request 1).
+- `bt_haptics_buffer`: found by hiddengecko0451 (issue 3), from the measurements in
+  [dualsense-companion](https://github.com/vingt-2/dualsense-companion) by vingt-2. No code was copied.
+- The speaker following SteelSeries Sonar's device: r1vage (pull request 4).
 - The speaker kept against the layer's audio settings: after
   [yadavsachinX's fork](https://github.com/yadavsachinX/dualsense-vodkaEnhanced) (GPL-3.0).
 - Bluetooth speaker report: [DS5Dongle](https://github.com/awalol/DS5Dongle) (MIT).
