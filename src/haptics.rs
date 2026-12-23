@@ -135,9 +135,37 @@ struct Ring {
     data: Box<[[f32; 2]]>,
     start: usize,
     len: usize,
+    /// The fewest frames seen waiting since `since` ([`Ring::settle`]).
+    low: usize,
+    since: Option<Instant>,
 }
 
 impl Ring {
+    fn new(cap: usize) -> Self {
+        Ring { data: vec![[0.0; 2]; cap].into_boxed_slice(), start: 0, len: 0, low: usize::MAX, since: None }
+    }
+
+    /// Keeps the wait short. The mixer runs on the main output's clock, the pad on its own: a mixer a little ahead
+    /// would fill the ring up to [`BACKLOG`] and every haptic would come that much late for the rest of the session.
+    /// Silent frames beyond `keep` at the front are dropped (nothing is felt of them), and once a second, if more
+    /// than `keep` waited the whole time (a long sound, the engine's while driving), the oldest of them go.
+    fn settle(&mut self, keep: usize, now: Instant) {
+        let cap = self.data.len();
+        while self.len > keep && self.data[self.start].iter().all(|s| s.abs() < 1e-5) {
+            self.start = (self.start + 1) % cap;
+            self.len -= 1;
+        }
+        self.low = self.low.min(self.len);
+        let since = *self.since.get_or_insert(now);
+        if now.duration_since(since) >= Duration::from_secs(1) {
+            if self.low != usize::MAX && self.low > keep {
+                self.trim(self.len - (self.low - keep));
+            }
+            self.low = usize::MAX;
+            self.since = Some(now);
+        }
+    }
+
     fn push(&mut self, left: &[f32], right: &[f32]) {
         let cap = self.data.len();
         for (&l, &r) in left.iter().zip(right) {
@@ -358,7 +386,7 @@ pub fn install(base: usize, haptics: bool, gain_db: f32, band: bool) -> hook::Re
     GAIN.store(10f32.powf(gain_db.clamp(-24.0, 24.0) / 20.0).to_bits(), Ordering::Relaxed);
     BAND.store(band, Ordering::Relaxed);
     FEEL_HAPTICS.store(haptics, Ordering::Relaxed);
-    *lock() = Some(Ring { data: vec![[0.0; 2]; RING].into_boxed_slice(), start: 0, len: 0 });
+    *lock() = Some(Ring::new(RING));
     hook::enter(at, OUTPUT_PROLOGUE.len(), output_step as unsafe extern "system" fn(usize) -> usize as usize)?;
     std::thread::Builder::new().name("dualsense-ps5 player".into()).spawn(player::run).map_err(|e| e.to_string())?;
     std::thread::Builder::new().name("dualsense-ps5 output".into()).spawn(player::watch_output).map_err(|e| e.to_string())?;
@@ -719,6 +747,7 @@ mod player {
                 let mut guard = lock();
                 let Some(ring) = guard.as_mut() else { break };
                 ring.trim(BACKLOG);
+                ring.settle(BT_BLOCK * 3 / 2, Instant::now());
                 report_drops();
                 // A block and a half before starting, so one late mixer frame leaves no gap.
                 flowing = ring.len >= if flowing { 1 } else { BT_BLOCK * 3 / 2 };
@@ -868,6 +897,10 @@ mod player {
                     let mut guard = lock();
                     let Some(ring) = guard.as_mut() else { return Ok(()) };
                     ring.trim(BACKLOG);
+                    // Not during speech: its frames are paired with these one for one.
+                    if !voiced {
+                        ring.settle(FRAME, Instant::now());
+                    }
                     report_drops();
                     // Both streams share the frames: as many of each, or one would get silence put in the middle.
                     if voiced && ring.len > 0 {
@@ -973,12 +1006,50 @@ mod tests {
 
     #[test]
     fn the_ring_keeps_the_newest() {
-        let mut ring = Ring { data: vec![[0.0; 2]; 4].into_boxed_slice(), start: 0, len: 0 };
+        let mut ring = Ring::new(4);
         ring.push(&[1.0, 2.0, 3.0, 4.0, 5.0], &[0.0; 5]);
         ring.trim(3);
         let mut out = [[0.0; 2]; 4];
         assert_eq!(ring.pop_into(&mut out), 3);
         assert_eq!(out[..3].iter().map(|f| f[0]).collect::<Vec<_>>(), [3.0, 4.0, 5.0]);
+    }
+
+    #[test]
+    fn the_ring_drops_silence_ahead_and_a_lasting_backlog() {
+        let start = Instant::now();
+        let mut ring = Ring::new(64);
+        // Silence ahead of a sound: only `keep` of it stays.
+        ring.push(&[0.0; 20], &[0.0; 20]);
+        ring.push(&[0.5; 4], &[0.5; 4]);
+        ring.settle(8, start);
+        assert_eq!(ring.len, 8);
+        // A sound is never cut at the front by the silence rule.
+        ring.settle(2, start);
+        assert_eq!(ring.len, 4);
+        let mut out = [[0.0; 2]; 4];
+        ring.pop_into(&mut out);
+        assert_eq!(out[0][0], 0.5);
+        // 30 frames of sound wait all second long: after it, `keep` of them are left, the newest.
+        let mut ring = Ring::new(64);
+        let loud: Vec<f32> = (1..=30).map(|i| i as f32).collect();
+        ring.push(&loud, &loud);
+        ring.settle(10, start);
+        ring.settle(10, start + Duration::from_millis(500));
+        assert_eq!(ring.len, 30);
+        ring.settle(10, start + Duration::from_secs(1));
+        assert_eq!(ring.len, 10);
+        let mut out = [[0.0; 2]; 10];
+        ring.pop_into(&mut out);
+        assert_eq!(out[0][0], 21.0);
+        // A ring that ran low in that second keeps what it has.
+        ring.push(&loud, &loud);
+        ring.settle(10, start + Duration::from_millis(1500));
+        let mut out = [[0.0; 2]; 25];
+        ring.pop_into(&mut out);
+        ring.settle(10, start + Duration::from_millis(1600));
+        ring.push(&loud, &loud);
+        ring.settle(10, start + Duration::from_secs(2));
+        assert_eq!(ring.len, 35);
     }
 
     #[test]

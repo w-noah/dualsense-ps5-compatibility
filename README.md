@@ -12,8 +12,9 @@ darner).
 that runs the Xbox build 1.0.2.1 and loads `.dll` files from a `mods` folder before the game starts (VODKA,
 larp/LarpCity, VIctory, darner).
 
-Status: version 1.2.3. Played in game on VODKA and larp-more-better, over USB and Bluetooth. The other layers
-above should work the same way but have not been tried in game yet. Look in `dualsense-ps5.log` if something does
+Status: version 1.2.4. Played in game on VODKA and larp-more-better, over USB and Bluetooth. VODKA 0.9.2 has
+DualSense support of its own; the mod switches the parts it replaces off, but has not been played on 0.9.2 yet. The
+other layers above should work the same way but have not been tried in game yet. Look in `dualsense-ps5.log` if something does
 not work, and [report it](#reporting-a-bug).
 
 ## Requirements
@@ -57,7 +58,8 @@ not work, and [report it](#reporting-a-bug).
    [latest release](https://github.com/StuartVoid/dualsense-ps5-compatibility/releases/latest) and put them in the
    game's `mods` folder (the one your layer loads mods from).
 2. Nothing to turn off. With `haptics=1` the mod switches off VODKA's and larp's own DualSense haptics as it loads
-   (`LARP_DS_HAPTICS=0`), so they play once. On another layer that has its own, turn those off.
+   (`LARP_DS_HAPTICS=0`), and with `speaker=1` VODKA's own controller speaker (`LARP_DS_SPEAKER=0`, VODKA 0.9.2), so
+   they play once. On another layer that has its own, turn those off.
 3. Start the game. `mods\dualsense-ps5.log` lists each part and whether it was placed.
 
 Settings are in `dualsense-ps5.ini`, each explained there. Delete the DLL to uninstall.
@@ -111,6 +113,9 @@ keeps its default.
   every start, whatever its settings say. The mod knows those hooks by their code and writes its own in their
   place, so the speaker is the mod's there too, over USB and Bluetooth; the log says when it did. The layer's
   own speaker then stays silent.
+- VODKA 0.9.2 places its own copy of the PS5's shake and impact rumble levels on the same game code as the mod.
+  Whichever is placed first serves, with the same levels; the log says when it was VODKA's. With VODKA's, the Xbox
+  build's engine and driving rumble tracks still reach the motors and are felt as a hum in the haptics.
 - Every hook checks the game code it replaces first. On another build, or where another mod already changed that
   code, that part is skipped and the log says so. The one exception is larp-more-better's pad speaker, above.
 

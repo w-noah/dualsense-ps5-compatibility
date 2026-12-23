@@ -104,6 +104,11 @@ pub extern "system" fn DllMain(module: HMODULE, reason: u32, _: *mut core::ffi::
                 // SAFETY: two terminated names.
                 unsafe { SetEnvironmentVariableW(w("LARP_DS_HAPTICS").as_ptr(), w("0").as_ptr()) };
             }
+            if config.speaker {
+                // VODKA 0.9.2's own speaker hooks the title's routing where this mod does; read with the above.
+                // SAFETY: two terminated names.
+                unsafe { SetEnvironmentVariableW(w("LARP_DS_SPEAKER").as_ptr(), w("0").as_ptr()) };
+            }
             let m = module as usize;
             std::thread::spawn(move || start(m as HMODULE, dir, ini.is_ok(), config));
         }
