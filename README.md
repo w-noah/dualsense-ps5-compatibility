@@ -144,8 +144,6 @@ haptics or rumble problems, set `log_haptics=1` in the ini first.
 - GTA6Repo: https://gta6repo.com/mods/dualsense-ps5-123
 - Portwatch: https://portwatch-vi.xyz/mods/#dualsense-ps5-compatibility
 
-Portwatch verification : portwatch-verify-tumgumjl5v1n
-
 ## Credits and licence
 
 GPL-3.0-or-later (LICENSE).
