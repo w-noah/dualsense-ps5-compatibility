@@ -12,7 +12,7 @@ darner).
 that runs the Xbox build 1.0.2.1 and loads `.dll` files from a `mods` folder before the game starts (VODKA,
 larp/LarpCity, VIctory, darner).
 
-Status: version 1.2.4. Played in game on VODKA and larp-more-better, over USB and Bluetooth. VODKA 0.9.2 has
+Status: version 1.2.5. Played in game on VODKA and larp-more-better, over USB and Bluetooth. VODKA 0.9.2 has
 DualSense support of its own; the mod switches the parts it replaces off, but has not been played on 0.9.2 yet. The
 other layers above should work the same way but have not been tried in game yet. Look in `dualsense-ps5.log` if something does
 not work, and [report it](#reporting-a-bug).
@@ -69,10 +69,10 @@ keeps its default.
 
 ## Known limits
 
-- The game's Vibration & Haptics Strength is read on its way through the layer's hook of the game's settings
-  (`game_vibration`): at 0 the haptics, and the layer's motors in them, are silent. VODKA and larp-more-better hook
-  the settings; on a layer that does not, the setting is not read (the log says so): turn `haptics` off in the ini
-  instead. Between 1 and 10 the game scales its haptics itself.
+- The game's Vibration & Haptics Strength (`game_vibration`): at 0 the haptics, and the layer's motors in them, are
+  silent. It is read on its way through the layer's hook of the game's settings where the layer has one (VODKA,
+  larp-more-better), and where the game keeps it otherwise. Between 1 and 10 the game scales its haptics, and the
+  mod its pad shakes, as the game does.
 - The light bar and the player lights are the mod's (above), unless `ps5_lightbar` and `lightbar` are both off. With
   `lightbar` on they are sent again every three seconds, so a colour another program left on the pad goes: a remapper
   set to stop itself for the game may let go of the pad only once the game is up and leave its own colour behind. A
@@ -108,16 +108,16 @@ keeps its default.
 - Over Bluetooth the pad holds about 64 ms of haptics before it plays them (`bt_haptics_buffer`), so they come
   that much after the sound. A stall longer than that makes them cut out for a moment; raise it for a link that
   stalls, or lower it to 32 or 16 on a clean one.
-- larp-more-better loads mods after it has read its own settings, so the mod cannot switch its DualSense haptics
-  off: turn them off in its launcher. From 0.7 it hooks its own pad speaker (USB only) into the game's routing at
-  every start, whatever its settings say. The mod knows those hooks by their code and writes its own in their
-  place, so the speaker is the mod's there too, over USB and Bluetooth; the log says when it did. The layer's
-  own speaker then stays silent.
+- larp-more-better 0.8 and newer see the mod and leave the haptics, the speaker and the PS5 feel to it. 0.7 loads
+  mods after it has read its own settings, so there the mod cannot switch its DualSense haptics off: turn them off in
+  its launcher. 0.7 also hooks its own pad speaker (USB only) into the game's routing at every start, whatever its
+  settings say. The mod knows those hooks by their code and writes its own in their place, so the speaker is the
+  mod's there too, over USB and Bluetooth; the log says when it did. The layer's own speaker then stays silent.
 - VODKA 0.9.2 places its own copy of the PS5's shake and impact rumble levels on the same game code as the mod.
-  Whichever is placed first serves, with the same levels; the log says when it was VODKA's. With VODKA's, the Xbox
-  build's engine and driving rumble tracks still reach the motors and are felt as a hum in the haptics.
+  Where VODKA's came first it serves (the same levels), and the mod still drops the Xbox build's engine and driving
+  rumble tracks while a DualSense is there, as the PS5 does; the log says which.
 - Every hook checks the game code it replaces first. On another build, or where another mod already changed that
-  code, that part is skipped and the log says so. The one exception is larp-more-better's pad speaker, above.
+  code, that part is skipped and the log says so. The exceptions are larp-more-better 0.7's pad speaker and VODKA 0.9.2's rumble levels, above.
 
 ## For layer authors
 

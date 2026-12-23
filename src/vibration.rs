@@ -16,8 +16,9 @@
 //! its settings. So nothing is written over the function's code. The jump the layer put at its entry is made to go
 //! through [`applied`] instead, which reads the setting and goes on to where the jump went. The layer may place its
 //! jump after this mod is loaded (VODKA loads mods before it maps the game), so the entry is looked at until the
-//! game runs. A layer that leaves the function alone gets nothing placed, and the log says so: there `haptics=0`
-//! in the ini is the way to turn the haptics off.
+//! game runs. Under a layer that leaves the function alone, the setting is read where the title keeps it for its
+//! pad shakes instead: `(s / 10)^2` as an f32, written by its settings listener (found by that listener's code, as
+//! VODKA 0.9.2's `ps5_rumble.rs` finds it), looked at four times a second.
 
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
@@ -64,10 +65,23 @@ pub fn entry(at: usize, bytes: &[u8; 14]) -> Entry {
 pub fn mutes(strength: u32) -> Option<bool> {
     (strength <= STRENGTH_MAX).then_some(strength == 0)
 }
+
+/// The setting from the title's factor of its pad shakes, `(s / 10)^2`; `None` for a factor it cannot be.
+pub fn from_factor(factor: f32) -> Option<u32> {
+    (0.0..=1.0).contains(&factor).then(|| (factor.sqrt() * STRENGTH_MAX as f32).round() as u32)
+}
 // --- pure: end ---
 
 /// `frame_settings_mgr_apply`.
 const APPLY: usize = 0x1d7_0c40;
+/// The title's factor of its pad shakes (f32), and its settings listener's read of the setting (`mov r8d,
+/// [rdi+230h]; test r8d, r8d; mov [r14+3888h], r8d; setne [r14+388Ch]`), by which the factor is known to be there.
+const FACTOR: usize = 0x684_8190;
+const LISTENER: usize = 0x5c9_0861;
+const LISTENER_CODE: [u8; 25] = [
+    0x44, 0x8b, 0x87, 0x30, 0x02, 0x00, 0x00, 0x45, 0x85, 0xc0, 0x45, 0x89, 0x86, 0x88, 0x38, 0x00, 0x00, 0x41, 0x0f,
+    0x95, 0x86, 0x8c, 0x38, 0x00, 0x00,
+];
 
 /// Where the layer's jump went.
 static NEXT: AtomicUsize = AtomicUsize::new(0);
@@ -148,15 +162,34 @@ pub fn install(base: usize) {
     match place(at) {
         Ok(true) => crate::log!("{READ}"),
         Ok(false) => {
-            std::thread::spawn(move || wait(at));
+            std::thread::spawn(move || wait(base, at));
         }
-        Err(e) => crate::log!("game's vibration setting: not read: {e}"),
+        Err(e) => {
+            crate::log!("game's vibration setting: the layer's hook of the game's settings is not one to go through ({e})");
+            poll(base);
+        }
     }
+}
+
+/// Reads the setting where the title keeps it, from now on (a layer that leaves the settings function alone).
+fn poll(base: usize) {
+    if !hook::is(base + LISTENER, &LISTENER_CODE) {
+        return crate::log!("game's vibration setting: not read: the game's settings listener is not the expected code; haptics=0 in the ini turns the haptics off");
+    }
+    crate::log!("game's vibration setting: read where the game keeps it");
+    std::thread::spawn(move || loop {
+        // SAFETY: an aligned f32 of the mapped image, which the title writes whole.
+        let factor = f32::from_bits(unsafe { &*((base + FACTOR) as *const AtomicU32) }.load(Ordering::Relaxed));
+        if let Some(strength) = from_factor(factor) {
+            note(strength);
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    });
 }
 
 /// Looks at the entry until a layer's jump is there. Layers place theirs before the game runs, so once its mixer
 /// does, none will come.
-fn wait(at: usize) {
+fn wait(base: usize, at: usize) {
     let since = Instant::now();
     let mut refused = 0;
     loop {
@@ -165,13 +198,13 @@ fn wait(at: usize) {
             Ok(false) => {}
             // The bytes changed between the look and the write: once more, a few times.
             Err(_) if refused < 20 => refused += 1,
-            Err(e) => return crate::log!("game's vibration setting: not read: {e}"),
+            Err(e) => {
+                crate::log!("game's vibration setting: the layer's hook of the game's settings is not one to go through ({e})");
+                return poll(base);
+            }
         }
         if crate::haptics::mixing() || since.elapsed() > Duration::from_secs(600) {
-            return crate::log!(
-                "game's vibration setting: not read: this layer leaves the game's settings function alone, so there is \
-                 no hook of its to go through; haptics=0 in the ini turns the haptics off"
-            );
+            return poll(base);
         }
     }
 }
@@ -203,6 +236,17 @@ mod tests {
         far[2] = 8;
         assert_eq!(entry(at, &far), Entry::Other);
         assert_eq!(entry(at, &[0x90; 14]), Entry::Other);
+    }
+
+    #[test]
+    fn the_setting_from_the_titles_factor() {
+        for s in 0..=STRENGTH_MAX {
+            let f = (s as f32 / 10.0).powi(2);
+            assert_eq!(from_factor(f), Some(s));
+        }
+        assert_eq!(from_factor(-0.1), None);
+        assert_eq!(from_factor(1.5), None);
+        assert_eq!(from_factor(f32::NAN), None);
     }
 
     #[test]

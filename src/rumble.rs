@@ -24,8 +24,16 @@
 //! (github.com/Chris346logo/dualsense-ps5-parity, GPL-3.0-or-later), without
 //! its tracing. Addresses are title offsets of game 1.0.2.1; every placement
 //! compares the bytes it replaces first.
+//!
+//! Both functions start by scaling the intensity by the title's factor for its Vibration & Haptics Strength `s`,
+//! `(s / 10)^2` (the `vmulss` in their entries reads it), and so do the ones put here.
+//!
+//! VODKA 0.9.2 puts its own copy of these (its `ps5_rumble.rs`) on the same entries, as a `jmp rel32` with traps
+//! after it. Where its copy came first, its pad shake stays (the same PS5 levels), and its jump into the rumble
+//! tracks is sent through [`tracks_then`], which drops them while a DualSense is here, as the PS5 does; VODKA's own
+//! copy drops them only while its own haptics play, which the mod has switched off.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 
 const SHAKE: usize = 0x112_d920;
 /// `sub rsp, 0x38; vmulss xmm0, xmm1, [rip+..]`.
@@ -35,8 +43,39 @@ const TRACKS_ENTRY: [u8; 12] = [0x48, 0x83, 0xec, 0x38, 0xc5, 0xf2, 0x59, 0x05, 
 /// The two-motor submit and the pad-shake manager the helpers hand it.
 const SUBMIT: usize = 0x112_d9d0;
 const MANAGER: usize = 0xab7_78d0;
+/// The factor both entries' `vmulss` reads (their displacements name it).
+const FACTOR: usize = 0x684_8190;
 
 static BASE: AtomicUsize = AtomicUsize::new(0);
+/// Where a layer's jump into the rumble tracks went.
+static TRACKS_NEXT: AtomicUsize = AtomicUsize::new(0);
+
+/// What stands at an entry.
+#[derive(Debug, PartialEq, Eq)]
+enum Found {
+    Stock,
+    /// A layer's replacement (`jmp rel32` and traps over the rest), to this address.
+    Layers(usize),
+    Other,
+}
+
+fn found(at: usize, bytes: &[u8], entry: &[u8]) -> Found {
+    if bytes == entry {
+        Found::Stock
+    } else if bytes[0] == 0xE9 && bytes[5..].iter().all(|&b| b == 0xCC) {
+        let rel = i32::from_le_bytes([bytes[1], bytes[2], bytes[3], bytes[4]]);
+        Found::Layers((at + 5).wrapping_add_signed(rel as isize))
+    } else {
+        Found::Other
+    }
+}
+
+/// The title's factor now (1 until it is a factor at all).
+fn factor() -> f32 {
+    // SAFETY: an aligned f32 of the mapped image, which the title writes whole.
+    let f = f32::from_bits(unsafe { &*((BASE.load(Ordering::Acquire) + FACTOR) as *const AtomicU32) }.load(Ordering::Relaxed));
+    if (0.0..=1.0).contains(&f) { f } else { 1.0 }
+}
 /// Puts the two functions in place. The single-strength curve is
 /// `the layer's ps5_rumble`'s.
 ///
@@ -45,24 +84,25 @@ static BASE: AtomicUsize = AtomicUsize::new(0);
 /// code runs yet.
 pub unsafe fn install(base: usize) -> Result<(), String> {
     BASE.store(base, Ordering::Release);
-    let functions = [
-        (SHAKE, &SHAKE_ENTRY[..], shake as *const () as usize),
-        (TRACKS, &TRACKS_ENTRY[..], tracks as *const () as usize),
-    ];
-    // All or none: each entry is compared before any is written.
     // SAFETY: the caller's; mapped code.
-    if let Some(&(rva, ..)) = functions
-        .iter()
-        .find(|(rva, entry, _)| unsafe { std::slice::from_raw_parts((base + rva) as *const u8, entry.len()) } != *entry)
-    {
-        return Err(format!("title+{rva:#x} is not the expected code"));
+    let look = |rva: usize| unsafe { std::slice::from_raw_parts((base + rva) as *const u8, SHAKE_ENTRY.len()) }.to_vec();
+    let (shake_at, tracks_at) = (base + SHAKE, base + TRACKS);
+    match (found(shake_at, &look(SHAKE), &SHAKE_ENTRY), found(tracks_at, &look(TRACKS), &TRACKS_ENTRY)) {
+        // Both the title's: ours (each is compared again as it is written).
+        (Found::Stock, Found::Stock) => {
+            crate::hook::replace(shake_at, &SHAKE_ENTRY, shake as *const () as usize)
+                .and_then(|()| crate::hook::replace(tracks_at, &TRACKS_ENTRY, tracks as *const () as usize))
+        }
+        // The layer's copy came first: its shake stays, its tracks go through ours.
+        (Found::Layers(_), Found::Layers(next)) => {
+            TRACKS_NEXT.store(next, Ordering::Release);
+            let first: [u8; 5] = look(TRACKS)[..5].try_into().unwrap();
+            crate::hook::near_jump(tracks_at, &first, tracks_then as *const () as usize)?;
+            crate::log!("shake and impact rumble: the layer's own copy of the PS5's levels came first and serves; its rumble tracks are dropped here while a DualSense is here");
+            Ok(())
+        }
+        _ => Err("the game's pad shake functions are not the expected code".into()),
     }
-    for (rva, entry, hook) in functions {
-        // SAFETY: the caller's; the entry was compared above.
-        crate::hook::replace(base + rva, entry, hook)
-            .map_err(|e| format!("title+{rva:#x}: {e}"))?;
-    }
-    Ok(())
 }
 
 /// The PS5's pad-shake levels for intensity `v`: (heavy, light) of 256,
@@ -100,6 +140,7 @@ fn submit(duration: i32, (heavy, light): (i32, i32), delay: i32) -> usize {
 
 /// In place of the pad-shake helper: duration (ms), intensity, delay.
 extern "system" fn shake(duration: i32, intensity: f32, delay: i32) -> usize {
+    let intensity = intensity * factor();
     let levels = if crate::pad::present() { ps5_shake(intensity) } else { xbox_shake(intensity) };
     submit(duration, levels, delay)
 }
@@ -109,12 +150,43 @@ extern "system" fn tracks(duration: i32, intensity: f32) -> usize {
     if crate::pad::present() {
         return 0;
     }
-    submit(duration, xbox_shake(intensity), 0)
+    submit(duration, xbox_shake(intensity * factor()), 0)
+}
+
+/// In the way of a layer's jump into its own copy of the rumble tracks.
+extern "system" fn tracks_then(duration: i32, intensity: f32) -> usize {
+    if crate::pad::present() {
+        return 0;
+    }
+    // SAFETY: where the layer's jump went, which takes the function's own arguments.
+    let next: extern "system" fn(i32, f32) -> usize = unsafe { std::mem::transmute(TRACKS_NEXT.load(Ordering::Acquire)) };
+    next(duration, intensity)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_entry_is_the_titles_a_layers_replacement_or_neither() {
+        let at = 0x7ff6_4112_d920usize;
+        assert_eq!(found(at, &SHAKE_ENTRY, &SHAKE_ENTRY), Found::Stock);
+        let mut theirs = [0xCCu8; 12];
+        theirs[0] = 0xE9;
+        theirs[1..5].copy_from_slice(&(-0x2000i32).to_le_bytes());
+        assert_eq!(found(at, &theirs, &SHAKE_ENTRY), Found::Layers(at + 5 - 0x2000));
+        theirs[7] = 0x90;
+        assert_eq!(found(at, &theirs, &SHAKE_ENTRY), Found::Other);
+        assert_eq!(found(at, &TRACKS_ENTRY, &SHAKE_ENTRY), Found::Other);
+    }
+
+    #[test]
+    fn both_entries_scale_by_the_factor_here() {
+        // `vmulss xmm0, xmm1, [rip+disp]` ends at entry + 12.
+        let target = |rva: usize, e: &[u8; 12]| rva + 12 + i32::from_le_bytes([e[8], e[9], e[10], e[11]]) as usize;
+        assert_eq!(target(SHAKE, &SHAKE_ENTRY), FACTOR);
+        assert_eq!(target(TRACKS, &TRACKS_ENTRY), FACTOR);
+    }
 
     #[test]
     fn shake_levels() {
