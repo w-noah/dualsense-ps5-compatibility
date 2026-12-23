@@ -1,6 +1,5 @@
 //! What the light bar and the player lights show from the game's state: health or stamina, wanted level, stealth,
-//! fuel, magazine. Ported from RDTG's DualSense Lightbar Indicator 0.1.0 (`src/indicator.cpp`, GPL-3.0,
-//! git.gtahub.st/rdtg/dualsense-lightbar-indicator), with its default colours and timings.
+//! fuel, magazine. Ported from RDTG's DualSense Lightbar Indicator 0.1.0 (`src/indicator.cpp`, GPL-3.0), with its default colours and timings.
 
 /// What the bar shows when nothing else does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

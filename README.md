@@ -139,11 +139,6 @@ Open an [issue](https://github.com/StuartVoid/dualsense-ps5-compatibility/issues
 mod version, your layer, USB or Bluetooth, and `mods\dualsense-ps5.log` from the session where it went wrong. For
 haptics or rumble problems, set `log_haptics=1` in the ini first.
 
-## Links
-
-- GitHub: https://github.com/StuartVoid/dualsense-ps5-compatibility
-- Mirror: https://git.gtahub.st/StuartVoid/dualsense-ps5-compatibility
-
 Portwatch verification : portwatch-verify-tumgumjl5v1n
 
 ## Credits and licence
@@ -153,7 +148,7 @@ GPL-3.0-or-later (LICENSE).
 - Haptics port: lobomfz, VIctory-xmem#273. Bluetooth haptics, speaker and the standalone mod: StuartVoid.
 - PS5 feel, engine haptics, rumble levels, speed limiter and speaker routing: ported from
   [DualSense PS5 Parity 1.3](https://github.com/Chris346logo/dualsense-ps5-parity) (GPL-3.0-or-later).
-- Light bar indicator: ported from [DualSense Lightbar Indicator](https://git.gtahub.st/rdtg/dualsense-lightbar-indicator)
+- Light bar indicator: ported from DualSense Lightbar Indicator
   0.1.0 by RDTG (GPL-3.0). The game's own light effects: lobomfz, VIctory-xmem#273.
 - The rumble voices of `rumble_synth` and the Bluetooth link check: VODKA pull request 518 (swad231), from
   larpcity/larp pull requests 1909 and 3351 (GPL-3.0).
