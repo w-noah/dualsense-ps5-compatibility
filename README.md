@@ -139,6 +139,11 @@ Open an [issue](https://github.com/StuartVoid/dualsense-ps5-compatibility/issues
 mod version, your layer, USB or Bluetooth, and `mods\dualsense-ps5.log` from the session where it went wrong. For
 haptics or rumble problems, set `log_haptics=1` in the ini first.
 
+## Also on
+
+- GTA6Repo: https://gta6repo.com/mods/dualsense-ps5-123
+- Portwatch: https://portwatch-vi.xyz/mods/#dualsense-ps5-compatibility
+
 Portwatch verification : portwatch-verify-tumgumjl5v1n
 
 ## Credits and licence
