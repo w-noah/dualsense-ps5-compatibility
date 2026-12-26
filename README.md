@@ -177,3 +177,14 @@ GPL-3.0-or-later (LICENSE).
   to the game (`gameinput.rs`, `prepare.rs`; GPL-3.0). No code was copied.
 - Bluetooth haptics report layout: Sdore's research in [SAxense](https://apps.sdore.me/SAxense). No code was copied.
 - libopus 1.5.2 (Xiph.Org, BSD-3-Clause, `third-party/opus-1.5.2/COPYING`).
+
+## 本 fork 的改动（w-noah，1.2.5+ds.tv1）
+
+- 喇叭：selector 6（电话、通话、警用电台）现在**同时**送去手柄喇叭和电视（主音箱），
+  与 PS5 一致，与 larp/VDL-FSR 的 `dualsense/speaker.rs` 行为相同。
+  上游 1.2.5 只送手柄，主音箱上是静音的。
+  实现：hooks 里多校验一处 `0x4de7060`（路由的带声道 send `0x144de7060`），
+  `group_for` 在改投 `Pad` 前记下电视的组（selector 2 的），`selector_6`
+  在 Pad 那一路之后补上电视那一路（gain = 原音量，pan 取路由帧 +0x50）。
+- `speaker_volume` 仍只影响手柄那一路的线性缩放，电视那一路按游戏原音量走。
+- 构建：`cargo build --release`，产物 `target\release\dualsense_ps5.dll` 改名 `dualsense-ps5.dll` 放进 mods。

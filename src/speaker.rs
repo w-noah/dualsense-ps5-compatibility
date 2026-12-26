@@ -29,9 +29,12 @@
 //!   played on the speaker: the pad's 4-channel USB audio, channel 2, with
 //!   the pad's output path set to its speaker (`set_report`).
 //!
-//! As on a PS5, that voice is heard from the pad alone. With the speaker off,
-//! not playing or not there, selector 6 goes to the television, as on a PS5
-//! whose pad has no speaker.
+//! As on a PS5, that voice is heard from the pad and the television at once:
+//! the routing's own send to the television's group (selector 2's) is made
+//! beside the pad's (`0x144de7060`: group, the voice's gain, its pan from the
+//! routing's frame, its sends). With the speaker off, not playing or not
+//! there, selector 6 goes to the television alone, as on a PS5 whose pad has
+//! no speaker.
 //! `LARP_DS_SPEAKER=1` turns it on. Over Bluetooth the same ring goes to
 //! the pad as Opus (`haptics`).
 //!
@@ -97,6 +100,12 @@ const SELECTOR_6_CASE: usize = 0x4de_6fbc;
 /// sends (r8), the channel (r9d); its first bytes.
 const SEND: usize = 0x4de_7800;
 const SEND_ENTRY: [u8; 8] = [0x48, 0x83, 0xec, 0x48, 0x83, 0xf9, 0xff, 0x74];
+/// The routing's send to a group with the voice's pan: group (ecx), gain
+/// (xmm1), the pan (r8: four vectors in the routing's frame at +0x50), the
+/// voice's sends (r9); its first bytes. The television's send for a voice
+/// routed to `Pad`: ported from larp (VDL-FSR), `dualsense/speaker.rs`.
+const PAN_SEND: usize = 0x4de_7060;
+const PAN_SEND_ENTRY: [u8; 8] = [0x83, 0xf9, 0xff, 0x74, 0x3d, 0xc4, 0xe2, 0x79];
 
 /// The police radio. On PS5 its emitter (`0x140b99f80`) gives the player's
 /// own radio sound (mix group `ScannerFE`) effect route 6 behind a menu
@@ -126,6 +135,11 @@ static ROUTED: AtomicU32 = AtomicU32::new(0);
 /// The selector's group lookup in the image, for [`stub`].
 static LOOKUP_AT: AtomicUsize = AtomicUsize::new(0);
 static SEND_AT: AtomicUsize = AtomicUsize::new(0);
+static PAN_SEND_AT: AtomicUsize = AtomicUsize::new(0);
+/// The television's group for the voice being routed to `Pad` (-1: none),
+/// set by [`group_for`] just before [`selector_6`] reads it, in the same
+/// routing call.
+static TV_GROUP: AtomicI32 = AtomicI32::new(-1);
 static CASE_AT: AtomicUsize = AtomicUsize::new(0);
 static RADIO_BACK: AtomicUsize = AtomicUsize::new(0);
 /// The group's samples from the mixer to the player.
@@ -148,12 +162,13 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
     let layers = layers(base);
     let (fallback, je) = layers.as_ref().map_or((FALLBACK_BYTES, SELECTOR_6_BYTES), |l| (l.fallback, l.selector_6));
     // All or none: every site is compared before any is written.
-    let sites: [(usize, &[u8]); 5] = [
+    let sites: [(usize, &[u8]); 6] = [
         (MAKERS_CALL, &MAKERS_CALL_BYTES),
         (FALLBACK, &fallback),
         (LOOKUP_CALL, &LOOKUP_CALL_BYTES),
         (SELECTOR_6, &je),
         (SEND, &SEND_ENTRY),
+        (PAN_SEND, &PAN_SEND_ENTRY),
     ];
     for (rva, bytes) in sites {
         // SAFETY: the caller's; mapped code.
@@ -164,6 +179,7 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
     BASE.store(base, Ordering::Release);
     LOOKUP_AT.store(base + LOOKUP, Ordering::Release);
     SEND_AT.store(base + SEND, Ordering::Release);
+    PAN_SEND_AT.store(base + PAN_SEND, Ordering::Release);
     CASE_AT.store(base + SELECTOR_6_CASE, Ordering::Release);
     lock(&RING).reserve(BACKLOG);
     // SAFETY: the caller's; each site was compared above.
@@ -344,6 +360,9 @@ extern "system" fn group_for(engine: usize, selector: u32, flag: u8) -> i32 {
         unsafe { std::mem::transmute(LOOKUP_AT.load(Ordering::Relaxed)) };
     let id = GROUP_ID.load(Ordering::Relaxed);
     if selector == 6 && id >= 0 && ROUTED.load(Ordering::Relaxed) != 0 {
+        // The television's group as the voice would have it without the
+        // speaker (selector 2, the fallback's), for its second send.
+        TV_GROUP.store(original(engine, 2, flag), Ordering::Relaxed);
         return id;
     }
     original(engine, selector, flag)
@@ -351,9 +370,12 @@ extern "system" fn group_for(engine: usize, selector: u32, flag: u8) -> i32 {
 
 /// The routing's selector-6 case, entered from its `je`: when the voice's
 /// group (r15d) is `Pad`, the PS5's send, `0x144de7800(Pad, 2 x gain
-/// (xmm6), the voice's sends (rdi), channel 0)`; then the case as it was
-/// (the haptics of a flagged sound). The send uses only registers the case
-/// sets before it reads them; the stack stays 16-aligned for the call.
+/// (xmm6), the voice's sends (rdi), channel 0)`, and then the television's,
+/// `0x144de7060(TV, gain (xmm6), the routing's pan frame (+0x50), the
+/// voice's sends)` — the same voice on the pad and the television at once,
+/// as on the PS5; then the case as it was (the haptics of a flagged sound).
+/// The sends use only registers the case sets before it reads them; the
+/// stack stays 16-aligned for the calls.
 #[unsafe(naked)]
 extern "system" fn selector_6() {
     core::arch::naked_asm!(
@@ -365,11 +387,21 @@ extern "system" fn selector_6() {
         "mov r8, rdi",
         "xor r9d, r9d",
         "call qword ptr [rip + {send}]",
+        "mov ecx, dword ptr [rip + {tv}]",
+        "cmp ecx, -1",
+        "je 3f",
+        "vmovaps xmm1, xmm6",
+        "lea r8, [rsp + 0x70]",
+        "mov r9, rdi",
+        "call qword ptr [rip + {pan_send}]",
+        "3:",
         "add rsp, 0x20",
         "2:",
         "jmp qword ptr [rip + {case}]",
         id = sym GROUP_ID,
         send = sym SEND_AT,
+        tv = sym TV_GROUP,
+        pan_send = sym PAN_SEND_AT,
         case = sym CASE_AT,
     )
 }
@@ -406,7 +438,7 @@ fn apply() {
         && GROUP_ID.load(Ordering::Acquire) >= 0;
     if ROUTED.swap(u32::from(on), Ordering::AcqRel) != u32::from(on) {
         if on {
-            crate::log!("speaker: selector 6 (phone, calls, radio) on the pad's speaker, as on the PS5");
+            crate::log!("speaker: selector 6 (phone, calls, radio) on the pad's speaker and the television, as on the PS5");
         } else {
             lock(&RING).clear();
         }
@@ -572,6 +604,7 @@ mod tests {
         put(MAKERS_CALL, &MAKERS_CALL_BYTES);
         put(LOOKUP_CALL, &LOOKUP_CALL_BYTES);
         put(SEND, &SEND_ENTRY);
+        put(PAN_SEND, &PAN_SEND_ENTRY);
         put(FALLBACK, &FALLBACK_BYTES);
         put(FALLBACK + 5, &FALLBACK_JUMP);
         put(SELECTOR_6, &SELECTOR_6_BYTES);
